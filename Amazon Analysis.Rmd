@@ -1,0 +1,327 @@
+---
+title: "Amazon Sales Analysis Report"
+author: "Your Name"
+date: "`r Sys.Date()`"
+output: 
+  word_document:
+    toc: true
+    toc_depth: 3
+---
+
+```{r setup, include=FALSE}
+# Setup chunk - runs but doesn't show in output
+knitr::opts_chunk$set(
+  echo = FALSE,          # Don't show code
+  warning = FALSE,       # Hide warnings
+  message = FALSE,       # Hide messages
+  fig.width = 10,        # Figure width
+  fig.height = 6,        # Figure height
+  results = 'asis'       # For clean output
+)
+
+# Load packages quietly
+suppressPackageStartupMessages({
+  library(readxl)
+  library(tidyverse)
+  library(dplyr)
+  library(knitr)
+  library(ggplot2)
+})
+
+# Load the data
+Amazon <- read_excel("C:/Users/HomePC/Documents/Projects/R/Amazon.xlsx")
+```
+
+```{r create-all-charts, include=FALSE}
+# Create all chart objects here (they won't display in the report yet)
+
+# 1. Revenue by Category Chart
+Revenue_by_Category_Chart <- Amazon %>%
+  group_by(Category) %>%
+  summarise(TotalRevenue = sum(TotalAmount, na.rm = TRUE)) %>%
+  ggplot(aes(x = reorder(Category, TotalRevenue), y = TotalRevenue)) +
+  geom_col(fill = "steelblue") +      
+  geom_text(aes(label = round(TotalRevenue, 1)), vjust = -0.5, size = 3) +
+  theme_minimal() +
+  labs(title = "Total Revenue by Category", 
+       y = "Revenue", 
+       x = "Category") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# 2. Orders by Payment Method Chart
+Orders_by_Payment_Method <- Amazon %>%
+  count(PaymentMethod) %>%
+  mutate(perc = n / sum(n) * 100,
+         label = paste0(PaymentMethod, "\n", round(perc, 1), "%")) %>%
+  ggplot(aes(x = 2, y = n, fill = PaymentMethod)) +
+  geom_col(width = 1, color = "white") +
+  coord_polar(theta = "y") +
+  geom_text(aes(label = label), 
+            position = position_stack(vjust = 0.5), 
+            size = 3) +
+  xlim(0.5, 2.5) +
+  theme_void() +
+  labs(title = "Orders by Payment Method") +
+  theme(legend.position = "right")
+
+# 3. Revenue by Brand Chart
+Revenue_by_Brand <- Amazon %>%
+  group_by(Brand) %>%
+  summarise(TotalRevenue = sum(TotalAmount, na.rm = TRUE)) %>%
+  top_n(15, TotalRevenue) %>%  # Show top 15 only for clarity
+  ggplot(aes(x = reorder(Brand, TotalRevenue), y = TotalRevenue)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(TotalRevenue, 1)), hjust = -0.1, size = 3) +
+  coord_flip() +
+  theme_minimal() +
+  labs(title = "Total Revenue by Brand (Top 15)", 
+       x = "Brand", 
+       y = "Revenue") +
+  theme(legend.position = "none")
+
+# 4. Average Unit per category
+Average_Unit_per_category <- Amazon %>%
+  group_by(Category) %>%
+  summarise(AvgUnitPrice = mean(UnitPrice, na.rm = TRUE)) %>%
+  ggplot(aes(x = Category, y = AvgUnitPrice)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(AvgUnitPrice, 1)), vjust = -0.5) +
+  theme_minimal() +
+  labs(title = "Average Unit Price per Category", 
+       y = "Avg Unit Price", x = "Category") +
+  theme(legend.position = "none")
+
+# 5. Quantity ordered by category
+Quantity_ordered_by_category <- Amazon %>%
+  group_by(Category) %>%
+  summarise(TotalQuantity = sum(Quantity, na.rm = TRUE)) %>%
+  ggplot(aes(x = Category, y = TotalQuantity)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = TotalQuantity), vjust = -0.5) +
+  theme_minimal() +
+  labs(title = "Quantity Ordered by Category", 
+       y = "Total Quantity", 
+       x = "Category") +
+  theme(legend.position = "none")
+
+# 6. Correlation between Quantity and Amount
+Quantity_Amount_Relation <- ggplot(Amazon, aes(x = Quantity, y = TotalAmount)) +
+  geom_point(color = "blue", size = 3) +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  theme_minimal() +
+  labs(title = "Quantity vs Total Amount",
+       x = "Quantity",
+       y = "Total Amount")
+
+# 7. Order status chart (renamed to avoid conflict with table)
+Order_status_chart <- Amazon %>%
+  count(OrderStatus) %>%
+  ggplot(aes(x = OrderStatus, y = n)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = n), vjust = -0.5) +
+  theme_minimal() +
+  labs(title = "Order Status Breakdown", 
+       y = "Number of Orders", 
+       x = "Order Status") +
+  theme(legend.position = "none")
+```
+
+# **Executive Summary**
+
+This report analyzes Amazon sales data to uncover key insights about revenue, customer behavior, and product performance.
+
+**Dataset Overview:**
+- **Total Orders:** `r format(nrow(Amazon), big.mark = ",")`
+- **Total Revenue:** $`r format(round(sum(Amazon$TotalAmount, na.rm = TRUE), 2), big.mark = ",")`
+- **Time Period:** `r format(range(Amazon$OrderDate, na.rm = TRUE)[1], "%B %d, %Y")` to `r format(range(Amazon$OrderDate, na.rm = TRUE)[2], "%B %d, %Y")`
+- **Categories Analyzed:** `r length(unique(Amazon$Category))`
+- **Unique Brands:** `r length(unique(Amazon$Brand))`
+
+# **1. Revenue Analysis**
+
+## **1.1 Revenue by Category**
+
+```{r revenue-category, results='asis'}
+Total_revenue_Category <- Amazon %>%
+  group_by(Category) %>%
+  summarise(
+    TotalRevenue = sum(TotalAmount, na.rm = TRUE),
+    Orders = n(),
+    AvgOrderValue = round(TotalRevenue / Orders, 2)
+  ) %>%
+  arrange(desc(TotalRevenue))
+
+cat("### Top Performing Categories\n\n")
+cat("**Highest Revenue Category:**", Total_revenue_Category$Category[1], "($", format(round(Total_revenue_Category$TotalRevenue[1], 2), big.mark = ","), ")\n\n")
+
+kable(Total_revenue_Category, 
+      caption = "Revenue by Category",
+      format = "pipe",
+      digits = 2)
+```
+
+## **1.2 Top Brands by Revenue**
+
+```{r revenue-brand, results='asis'}
+Total_Revenue <- Amazon %>% 
+  group_by(Brand) %>% 
+  summarise(
+    Revenue = sum(TotalAmount, na.rm = TRUE),
+    Orders = n()
+  ) %>% 
+  arrange(desc(Revenue)) %>%
+  mutate(Revenue = round(Revenue, 2))
+
+cat("### Brand Performance Highlights\n\n")
+cat("**Top Brand:**", Total_Revenue$Brand[1], "($", format(Total_Revenue$Revenue[1], big.mark = ","), ")\n\n")
+
+kable(head(Total_Revenue, 10), 
+      caption = "Top 10 Brands by Revenue",
+      format = "pipe")
+```
+
+# **2. Order Insights**
+
+## **2.1 Payment Method Distribution**
+
+```{r orders-payment, results='asis'}
+Order_Count <- Amazon %>% 
+  count(PaymentMethod, name = "OrderCount") %>% 
+  mutate(
+    Percentage = round(OrderCount / sum(OrderCount) * 100, 1),
+    PaymentMethod = factor(PaymentMethod, levels = PaymentMethod[order(OrderCount, decreasing = TRUE)])
+  ) %>%
+  arrange(desc(OrderCount))
+
+cat("### Most Popular Payment Method\n\n")
+cat("**", Order_Count$PaymentMethod[1], "** accounts for **", Order_Count$Percentage[1], "%** of all orders.\n\n")
+
+kable(Order_Count, 
+      caption = "Orders by Payment Method",
+      format = "pipe")
+```
+
+## **2.2 Order Status Analysis**
+
+```{r order-status, results='asis'}
+Order_status_summary <- Amazon %>% 
+  count(OrderStatus, name = "Count") %>% 
+  mutate(Percentage = round(Count / sum(Count) * 100, 1)) %>%
+  arrange(desc(Count))
+
+delivery_rate <- Order_status_summary$Percentage[Order_status_summary$OrderStatus == "Delivered"]
+cancellation_rate <- Order_status_summary$Percentage[Order_status_summary$OrderStatus == "Cancelled"]
+
+cat("### Delivery Performance\n\n")
+cat("**Success Rate:**", delivery_rate, "% of orders were successfully delivered.\n")
+cat("**Cancellation Rate:**", cancellation_rate, "% of orders were cancelled.\n\n")
+
+kable(Order_status_summary, 
+      caption = "Order Status Breakdown",
+      format = "pipe")
+```
+
+# **3. Customer Behavior & Geographic Insights**
+
+## **3.1 Geographic Distribution**
+
+```{r geo-summary, results='asis'}
+top_country <- Amazon %>% 
+  count(Country, name = "Orders") %>% 
+  arrange(desc(Orders)) %>%
+  slice(1)
+
+top_state <- Amazon %>% 
+  count(State, name = "Orders") %>% 
+  arrange(desc(Orders)) %>%
+  slice(1)
+
+top_city <- Amazon %>% 
+  count(City, name = "Orders") %>% 
+  arrange(desc(Orders)) %>%
+  slice(1)
+
+cat("### Geographic Highlights\n\n")
+cat("**Top Country:**", top_country$Country, "(", top_country$Orders, "orders)\n")
+cat("**Top State:**", top_state$State, "(", top_state$Orders, "orders)\n")
+cat("**Top City:**", top_city$City, "(", top_city$Orders, "orders)\n\n")
+```
+
+# **4. Product & Pricing Insights**
+
+## **4.1 Average Pricing by Category**
+
+```{r avg-unit-price, results='asis'}
+Categories_Ideal_Price <- Amazon %>% 
+  group_by(Category) %>% 
+  summarise(
+    AvgUnitPrice = round(mean(UnitPrice, na.rm = TRUE), 2),
+    MinPrice = round(min(UnitPrice, na.rm = TRUE), 2),
+    MaxPrice = round(max(UnitPrice, na.rm = TRUE), 2)
+  ) %>%
+  arrange(desc(AvgUnitPrice))
+
+cat("### Pricing Insights\n\n")
+cat("**Highest Average Price:**", Categories_Ideal_Price$Category[1], "($", Categories_Ideal_Price$AvgUnitPrice[1], ")\n")
+cat("**Lowest Average Price:**", tail(Categories_Ideal_Price$Category, 1), "($", tail(Categories_Ideal_Price$AvgUnitPrice, 1), ")\n\n")
+
+kable(Categories_Ideal_Price, 
+      caption = "Price Range by Category",
+      format = "pipe",
+      digits = 2)
+```
+
+# **5. Visualization Section**
+
+## **5.1 Revenue by Category Chart**
+
+```{r revenue-category-chart}
+print(Revenue_by_Category_Chart)
+```
+
+## **5.2 Orders by Payment Method Chart**
+
+```{r payment-method-chart}
+print(Orders_by_Payment_Method)
+```
+
+## **5.3 Revenue by Brand Chart**
+
+```{r revenue-brand-chart}
+print(Revenue_by_Brand)
+```
+
+## **5.4 Additional Insights**
+
+```{r additional-charts, fig.height=10}
+# Display key insights charts
+print(Average_Unit_per_category)
+print(Quantity_ordered_by_category)
+print(Quantity_Amount_Relation)
+print(Order_status_chart)
+```
+
+# **6. Key Findings & Recommendations**
+
+## **Key Findings:**
+1. **Top Revenue Category:** `r Total_revenue_Category$Category[1]` generated $`r format(round(Total_revenue_Category$TotalRevenue[1], 2), big.mark = ",")` in revenue
+2. **Most Popular Payment Method:** `r Order_Count$PaymentMethod[1]` (`r Order_Count$Percentage[1]`% of orders)
+3. **Delivery Success Rate:** `r delivery_rate`% of orders were successfully delivered
+4. **Top Performing Brand:** `r Total_Revenue$Brand[1]` with $`r format(Total_Revenue$Revenue[1], big.mark = ",")` in revenue
+5. **Quantity-Revenue Correlation:** `r ifelse(abs(cor(Amazon$Quantity, Amazon$TotalAmount, use = "complete.obs")) > 0.7, "Strong", ifelse(abs(cor(Amazon$Quantity, Amazon$TotalAmount, use = "complete.obs")) > 0.3, "Moderate", "Weak"))` relationship (r = `r round(cor(Amazon$Quantity, Amazon$TotalAmount, use = "complete.obs"), 3)`)
+
+## **Strategic Recommendations:**
+1. **Focus Resources:** Allocate more marketing budget to `r Total_revenue_Category$Category[1]` category
+2. **Payment Optimization:** Enhance the checkout experience for `r Order_Count$PaymentMethod[1]` users
+3. **Reduce Cancellations:** Implement strategies to lower the `r cancellation_rate`% cancellation rate
+4. **Brand Partnerships:** Strengthen relationship with top brand `r Total_Revenue$Brand[1]`
+5. **Pricing Strategy:** Use quantity correlations to create bundle offers
+
+## **Performance Metrics:**
+- **Total Revenue:** $`r format(round(sum(Amazon$TotalAmount, na.rm = TRUE), 2), big.mark = ",")`
+- **Total Orders:** `r format(nrow(Amazon), big.mark = ",")`
+- **Average Order Value:** $`r format(round(mean(Amazon$TotalAmount, na.rm = TRUE), 2), big.mark = ",")`
+- **Order Completion Rate:** `r delivery_rate`%
+- **Unique Customers:** `r format(length(unique(Amazon$CustomerID)), big.mark = ",")`
+
+**Report Generated on:** `r format(Sys.time(), "%B %d, %Y at %I:%M %p")`
